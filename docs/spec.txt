@@ -1,0 +1,99 @@
+App Concept: SalahSync
+Objective: A dual-user, minimal-effort mobile application to track and verify daily Salah using a real-time, consent-based approval system.
+
+1. Technology Stack
+Frontend: Flutter (Dart).
+
+Backend & Database: Supabase (PostgreSQL).
+
+Authentication: Supabase Auth (Google Sign-In).
+
+Real-time State: Supabase Streams (WebSockets) for instant UI updates.
+
+Local Storage: Shared Preferences or simple local path storage for the profile image.
+
+2. User Flows & Features
+A. Authentication & Onboarding
+
+Login: A single "Sign in with Google" button on the launch screen.
+
+Profile Setup (First Launch Only):
+
+Capture Google email and Display Name.
+
+Prompt the user to upload or capture a profile picture. This image is saved locally on the device (no cloud storage required for images).
+
+Pairing System: User A generates a simple 6-digit alphanumeric code. User B inputs the code. The database links their user_ids via a shared pair_id.
+
+B. The Dashboard (Core Interaction)
+
+View: A single, unified screen showing today's 5 Waqts (Fajr, Dhuhr, Asr, Maghrib, Isha) in two columns or sections: "Me" and "Partner."
+
+Logging: Tapping a Waqt updates the database status to pending.
+
+Verification: If the partner has a pending Waqt, tapping it updates the status to verified.
+
+Real-time Sync: Because there are no push notifications, the app relies entirely on Supabase .stream(). When the app is open, changes made by one partner instantly reflect on the other's screen without refreshing.
+
+C. Reporting Engine (Client-Side Logic)
+
+Daily Report: A visual progress bar at the top of the dashboard showing today's verified count (e.g., "3/5 Verified").
+
+Weekly Report: A dedicated tab displaying a bar chart of verified prayers for the last 7 days.
+
+Monthly Report: A simple calendar grid view. Days where all 5 prayers are verified are highlighted to indicate a streak.
+
+3. UI/UX Design Guidelines
+To ensure the interface remains laser-focused and visually appealing, the design will adhere to a strict, modern corporate aesthetic.
+
+Visual Style: Flat, minimalist design. Strictly avoid any background clutter, gradients, or unnecessary visual elements.
+
+Color Palette: A consistent deep color theme (e.g., deep navy blue or charcoal grey) for the background.
+
+Component States: Use stark, high-contrast flat colors for status indicators:
+
+Unlogged: Hollow or muted dark grey outline.
+
+Pending: Solid yellow or amber.
+
+Verified: Solid deep green or teal.
+
+Typography: Clean, sans-serif corporate fonts.
+
+Interaction: Exclusively tap-based interactions. Avoid map gestures, complex swiping, or deep navigation menus. Everything essential must exist on a single plane.
+
+4. Supabase Database Schema (Minimalist)
+Table 1: profiles
+
+id (UUID, Primary Key, matches Supabase Auth ID)
+
+email (String)
+
+display_name (String)
+
+pair_id (String, Nullable - used to link the two accounts)
+
+Table 2: salah_logs
+
+id (UUID, Primary Key)
+
+user_id (UUID, Foreign Key to profiles.id)
+
+waqt_name (String - e.g., 'fajr')
+
+log_date (Date - YYYY-MM-DD)
+
+status (String - either pending or verified)
+
+5. Implementation Strategy for a "Zero-Bug" Single Sprint
+To build this entire app at once and maintain high quality, follow this specific order of execution:
+
+Initialize the Flutter project and configure Supabase Auth for Google Login.
+
+Set up the profiles and salah_logs tables in Supabase with Row Level Security (RLS) allowing users to read/write only where pair_id matches.
+
+Implement the local image picker and device storage logic.
+
+Build the primary dashboard UI and wire it to a Supabase .stream() query to ensure instantaneous tap-to-update functionality between devices.
+
+Construct the reporting tab by querying the salah_logs table grouped by log_date.
