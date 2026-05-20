@@ -13,7 +13,11 @@ class PairingDataSource {
     final rng = Random.secure();
     final pairId = List.generate(6, (_) => chars[rng.nextInt(chars.length)]).join();
     debugPrint('[PAIRING] generatePairCode: code=$pairId');
-    await _client.from('profiles').update({'pair_id': pairId}).eq('id', userId);
+    final expiresAt = DateTime.now().add(const Duration(minutes: 15)).toUtc().toIso8601String();
+    await _client.from('profiles').update({
+      'pair_id': pairId,
+      'pair_code_expires_at': expiresAt,
+    }).eq('id', userId);
     return pairId;
   }
 

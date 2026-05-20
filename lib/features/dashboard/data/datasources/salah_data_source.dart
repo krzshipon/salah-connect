@@ -7,14 +7,14 @@ class SalahDataSource {
   final SupabaseClient _client;
   SalahDataSource(this._client);
 
-  /// Returns a real-time stream of today's logs for both users in a pair.
-  Stream<List<SalahLog>> watchTodaysLogs(String pairId) {
-    final today = DateTime.now().toIso8601String().split('T').first;
+  /// Returns a real-time stream of logs for a specific date for both users in a pair.
+  Stream<List<SalahLog>> watchLogsForDate(String pairId, DateTime date) {
+    final dateStr = date.toIso8601String().split('T').first;
 
     return _client
         .from('salah_logs')
         .stream(primaryKey: ['id'])
-        .eq('log_date', today)
+        .eq('log_date', dateStr)
         .map((rows) {
           // Filter to only users in this pair (RLS handles security)
           return rows

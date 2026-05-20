@@ -17,6 +17,9 @@ abstract class AuthRepository {
   /// Upserts [profile] data to the profiles table.
   Future<void> saveProfile(UserProfile profile);
 
+  /// Unpairs the accountability partnership.
+  Future<void> unpair();
+
   /// Signs the current user out.
   Future<void> signOut();
 }

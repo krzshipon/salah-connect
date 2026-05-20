@@ -2,8 +2,8 @@ import '../entities/salah_log.dart';
 
 /// Contract for Salah log data operations.
 abstract class SalahRepository {
-  /// Returns a real-time stream of today's logs for both the current user and their partner.
-  Stream<List<SalahLog>> watchTodaysLogs(String pairId);
+  /// Returns a real-time stream of logs for a specific date for both the current user and their partner.
+  Stream<List<SalahLog>> watchLogsForDate(String pairId, DateTime date);
 
   /// Logs a waqt for the current user (sets status → pending).
   Future<void> logWaqt(String userId, WaqtName waqt, DateTime date);

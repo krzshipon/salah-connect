@@ -4,17 +4,17 @@ import '../../domain/entities/salah_log.dart';
 import '../../domain/usecases/salah_usecases.dart';
 
 class DashboardProvider extends ChangeNotifier {
-  final WatchTodaysLogs _watchTodaysLogs;
+  final WatchLogsForDate _watchLogsForDate;
   final LogWaqt _logWaqt;
   final VerifyWaqt _verifyWaqt;
   final DeleteWaqt _deleteWaqt;
 
   DashboardProvider({
-    required WatchTodaysLogs watchTodaysLogs,
+    required WatchLogsForDate watchLogsForDate,
     required LogWaqt logWaqt,
     required VerifyWaqt verifyWaqt,
     required DeleteWaqt deleteWaqt,
-  })  : _watchTodaysLogs = watchTodaysLogs,
+  })  : _watchLogsForDate = watchLogsForDate,
         _logWaqt = logWaqt,
         _verifyWaqt = verifyWaqt,
         _deleteWaqt = deleteWaqt;
@@ -24,20 +24,29 @@ class DashboardProvider extends ChangeNotifier {
   String? _errorMessage;
   StreamSubscription<List<SalahLog>>? _subscription;
   String? _watchingPairId; // persists across tab changes
+  DateTime _selectedDate = DateTime.now();
 
   List<SalahLog> get logs => _logs;
   bool get loading => _loading;
   String? get errorMessage => _errorMessage;
+  DateTime get selectedDate => _selectedDate;
+
+  void setSelectedDate(DateTime date, {required String pairId, required String userId}) {
+    debugPrint('[DASHBOARD] setSelectedDate: $date');
+    _selectedDate = date;
+    startWatching(pairId, userId: userId);
+  }
 
   void startWatching(String pairId, {required String userId}) {
-    // Compound key: same pairId but DIFFERENT user means stale optimistic
+    // Compound key: same pairId but DIFFERENT user or Date means stale optimistic
     // entries from the previous session must be cleared and stream restarted.
-    final key = '$pairId:$userId';
+    final dateStr = _selectedDate.toIso8601String().split('T').first;
+    final key = '$pairId:$userId:$dateStr';
     if (_watchingPairId == key && _subscription != null) {
       debugPrint('[DASHBOARD] startWatching: already watching $key, skip');
       return;
     }
-    debugPrint('[DASHBOARD] startWatching pairId=$pairId userId=$userId');
+    debugPrint('[DASHBOARD] startWatching pairId=$pairId userId=$userId date=$dateStr');
     _subscription?.cancel();
     _watchingPairId = key;
     _logs = []; // clear any stale optimistic entries from previous session
@@ -45,7 +54,7 @@ class DashboardProvider extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
 
-    _subscription = _watchTodaysLogs.call(pairId).listen(
+    _subscription = _watchLogsForDate.call(pairId, _selectedDate).listen(
       (newLogs) {
         debugPrint('[DASHBOARD] stream emitted ${newLogs.length} logs');
         _logs = newLogs;
@@ -61,7 +70,7 @@ class DashboardProvider extends ChangeNotifier {
     );
   }
 
-  /// Returns today's logs for a specific user.
+  /// Returns logs for a specific user.
   List<SalahLog> logsForUser(String userId) =>
       _logs.where((l) => l.userId == userId).toList();
 
@@ -76,7 +85,7 @@ class DashboardProvider extends ChangeNotifier {
     }
   }
 
-  /// Count of verified prayers today for a user.
+  /// Count of verified prayers for a user on the selected date.
   int verifiedCount(String userId) => logsForUser(userId)
       .where((l) => l.status == SalahStatus.verified)
       .length;
@@ -89,15 +98,15 @@ class DashboardProvider extends ChangeNotifier {
       id: tempId,
       userId: myUserId,
       waqtName: waqt,
-      logDate: DateTime.now(),
+      logDate: _selectedDate,
       status: SalahStatus.pending,
     );
     _logs = [..._logs, tempLog];
     notifyListeners();
 
     try {
-      await _logWaqt.call(myUserId, waqt, DateTime.now());
-      debugPrint('[DASHBOARD] logWaqt success: ${waqt.name}');
+      await _logWaqt.call(myUserId, waqt, _selectedDate);
+      debugPrint('[DASHBOARD] logWaqt success: ${waqt.name} for $_selectedDate');
       // Stream will replace tempLog with the real row from DB
     } catch (e) {
       debugPrint('[DASHBOARD] logWaqt FAILED: $e');
@@ -149,6 +158,13 @@ class DashboardProvider extends ChangeNotifier {
       _errorMessage = 'Could not remove prayer: ${e.toString()}';
       notifyListeners();
     }
+  }
+
+  /// Pull-to-refresh reconnect resilience method.
+  Future<void> refreshData({required String pairId, required String userId}) async {
+    debugPrint('[DASHBOARD] refreshData: resetting stream key to force reconnect');
+    _watchingPairId = null;
+    startWatching(pairId, userId: userId);
   }
 
   void clearError() {

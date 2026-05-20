@@ -45,7 +45,15 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final avatarUrl = auth.profile?.avatarUrl;
     final imagePath = auth.profile?.localImagePath;
+
+    ImageProvider? imageProvider;
+    if (avatarUrl != null && avatarUrl.isNotEmpty) {
+      imageProvider = NetworkImage(avatarUrl);
+    } else if (imagePath != null && imagePath.isNotEmpty) {
+      imageProvider = FileImage(File(imagePath));
+    }
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -68,10 +76,8 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
                   CircleAvatar(
                     radius: 52,
                     backgroundColor: AppColors.surface,
-                    backgroundImage: imagePath != null
-                        ? FileImage(File(imagePath))
-                        : null,
-                    child: imagePath == null
+                    backgroundImage: imageProvider,
+                    child: imageProvider == null
                         ? const Icon(Icons.person,
                             size: 50, color: AppColors.textMuted)
                         : null,

@@ -1,12 +1,12 @@
 import '../entities/salah_log.dart';
 import '../repositories/salah_repository.dart';
 
-class WatchTodaysLogs {
+class WatchLogsForDate {
   final SalahRepository repository;
-  const WatchTodaysLogs(this.repository);
+  const WatchLogsForDate(this.repository);
 
-  Stream<List<SalahLog>> call(String pairId) =>
-      repository.watchTodaysLogs(pairId);
+  Stream<List<SalahLog>> call(String pairId, DateTime date) =>
+      repository.watchLogsForDate(pairId, date);
 }
 
 class LogWaqt {

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -8,6 +9,7 @@ import '../../domain/usecases/get_current_profile.dart';
 import '../../domain/usecases/get_partner_profile.dart';
 import '../../domain/usecases/save_profile.dart';
 import '../../domain/usecases/sign_out.dart';
+import '../../domain/usecases/unpair.dart';
 
 enum AuthStatus { initial, loading, authenticated, unauthenticated, error }
 
@@ -18,6 +20,7 @@ class AuthProvider extends ChangeNotifier {
   final GetPartnerProfile _getPartnerProfile;
   final SaveProfile _saveProfile;
   final SignOut _signOut;
+  final Unpair _unpair;
 
   AuthStatus _status = AuthStatus.initial;
   UserProfile? _profile;
@@ -31,12 +34,14 @@ class AuthProvider extends ChangeNotifier {
     required GetPartnerProfile getPartnerProfile,
     required SaveProfile saveProfile,
     required SignOut signOut,
+    required Unpair unpair,
   })  : _signIn = signIn,
         _signUp = signUp,
         _getCurrentProfile = getCurrentProfile,
         _getPartnerProfile = getPartnerProfile,
         _saveProfile = saveProfile,
-        _signOut = signOut;
+        _signOut = signOut,
+        _unpair = unpair;
 
   AuthStatus get status => _status;
   UserProfile? get profile => _profile;
@@ -138,10 +143,63 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> updateLocalImage() async {
     final picker = ImagePicker();
-    final picked = await picker.pickImage(source: ImageSource.gallery);
+    final picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
     if (picked == null || _profile == null) return;
-    final updated = _profile!.copyWith(localImagePath: picked.path);
-    await saveProfile(updated);
+
+    debugPrint('[PROVIDER] updateLocalImage: selected ${picked.path}');
+    _status = AuthStatus.loading;
+    notifyListeners();
+
+    try {
+      final client = Supabase.instance.client;
+      final file = File(picked.path);
+      final fileExt = picked.path.split('.').last;
+      final fileName = 'avatar.$fileExt';
+      final storagePath = '${_profile!.id}/$fileName';
+
+      debugPrint('[PROVIDER] updateLocalImage: uploading to storage avatars/$storagePath...');
+      await client.storage.from('avatars').upload(
+        storagePath,
+        file,
+        fileOptions: const FileOptions(upsert: true),
+      );
+
+      final avatarUrl = client.storage.from('avatars').getPublicUrl(storagePath);
+      debugPrint('[PROVIDER] updateLocalImage: publicUrl=$avatarUrl');
+
+      final updated = _profile!.copyWith(
+        localImagePath: picked.path,
+        avatarUrl: avatarUrl,
+      );
+      await saveProfile(updated);
+      _status = AuthStatus.authenticated;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[PROVIDER] updateLocalImage: FAILED: $e');
+      _errorMessage = 'Failed to upload avatar: ${e.toString()}';
+      _status = AuthStatus.authenticated;
+      notifyListeners();
+    }
+  }
+
+  Future<void> unpair() async {
+    debugPrint('[PROVIDER] unpair() start');
+    _status = AuthStatus.loading;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      await _unpair.call();
+      debugPrint('[PROVIDER] unpair: success, reloading session...');
+      // Reload profile to reflect being unpaired (which clears pair_id)
+      _profile = await _getCurrentProfile.call();
+      _partnerProfile = null;
+      _status = AuthStatus.authenticated;
+    } catch (e) {
+      debugPrint('[PROVIDER] unpair: FAILED: $e');
+      _errorMessage = e.toString();
+      _status = AuthStatus.authenticated;
+    }
+    notifyListeners();
   }
 
   Future<void> signOut() async {

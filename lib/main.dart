@@ -15,6 +15,7 @@ import 'features/auth/domain/usecases/get_current_profile.dart';
 import 'features/auth/domain/usecases/get_partner_profile.dart';
 import 'features/auth/domain/usecases/save_profile.dart';
 import 'features/auth/domain/usecases/sign_out.dart';
+import 'features/auth/domain/usecases/unpair.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
 
 // Pairing
@@ -60,6 +61,7 @@ class SalahConnectApp extends StatelessWidget {
       getPartnerProfile: GetPartnerProfile(authRepo),
       saveProfile: SaveProfile(authRepo),
       signOut: SignOut(authRepo),
+      unpair: Unpair(authRepo),
     );
 
     final pairingRepo = PairingRepositoryImpl(PairingDataSource(client));
@@ -76,7 +78,7 @@ class SalahConnectApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(
           create: (_) => DashboardProvider(
-            watchTodaysLogs: WatchTodaysLogs(salahRepo),
+            watchLogsForDate: WatchLogsForDate(salahRepo),
             logWaqt: LogWaqt(salahRepo),
             verifyWaqt: VerifyWaqt(salahRepo),
             deleteWaqt: DeleteWaqt(salahRepo),

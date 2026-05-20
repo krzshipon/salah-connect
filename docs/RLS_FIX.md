@@ -1,118 +1,200 @@
-# Supabase RLS Fix — `profiles` Table
+# Supabase RLS Fix, Storage, and RPC Setup — `profiles` & `salah_logs` Tables
 
-## The Problem
-
-You have an **infinite recursion** error (`code: 42P17`) on the `profiles` table.
-
-This happens when an RLS policy on `profiles` tries to **read from `profiles` itself**  
-to check permissions — causing an infinite loop.
-
-For example, a policy like this causes the issue:
-```sql
--- ❌ BROKEN — reads profiles to check profiles → infinite recursion
-CREATE POLICY "Users can view pair" ON profiles
-  USING (
-    pair_id = (SELECT pair_id FROM profiles WHERE id = auth.uid())
-  );
-```
+This document contains the complete database migration steps to resolve RLS recursion errors, establish the `avatars` storage bucket with correct permissions, and define the necessary RPC procedures for pairing code expiration and unpairing.
 
 ---
 
-## The Fix
+## Complete Database Setup & Migration Script
 
-Go to your **Supabase Dashboard → Table Editor → profiles → RLS Policies**  
-and **delete all existing policies**, then run this SQL in the **SQL Editor**:
+Go to your **Supabase Dashboard → Table Editor → profiles → RLS Policies** and **delete all existing policies**, then run the complete script below in the **SQL Editor** to ensure everything is initialized properly:
 
 ```sql
--- ─── DROP old broken policies ───────────────────────────────────────────
-DROP POLICY IF EXISTS "Users can view pair" ON profiles;
-DROP POLICY IF EXISTS "Users can read profiles" ON profiles;
-DROP POLICY IF EXISTS "Enable read for all users" ON profiles;
--- (drop any other policies you created on profiles)
+-- ─── 1. EXTEND profiles TABLE ───────────────────────────────────────────
+alter table profiles add column if not exists avatar_url text;
+alter table profiles add column if not exists pair_code_expires_at timestamp with time zone;
 
--- ─── Create a non-recursive helper function ──────────────────────────────
+-- ─── 2. DROP OLD POLICIES (Clean State) ──────────────────────────────────
+drop policy if exists "Users can view pair" on profiles;
+drop policy if exists "Users can read profiles" on profiles;
+drop policy if exists "Enable read for all users" on profiles;
+drop policy if exists "profiles_select" on profiles;
+drop policy if exists "profiles_insert" on profiles;
+drop policy if exists "profiles_update" on profiles;
+
+drop policy if exists "Users read own logs" on salah_logs;
+drop policy if exists "Partners read partner logs" on salah_logs;
+drop policy if exists "Users insert own logs" on salah_logs;
+drop policy if exists "Partners verify logs" on salah_logs;
+drop policy if exists "logs_select" on salah_logs;
+drop policy if exists "logs_insert" on salah_logs;
+drop policy if exists "logs_update" on salah_logs;
+drop policy if exists "logs_delete" on salah_logs;
+
+-- ─── 3. NON-RECURSIVE HELPER FUNCTION ───────────────────────────────────
 -- This runs as the DB superuser (SECURITY DEFINER) so it bypasses RLS,
--- breaking the recursion.
-CREATE OR REPLACE FUNCTION get_my_pair_id()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-STABLE
-AS $$
-  SELECT pair_id FROM profiles WHERE id = auth.uid();
+-- breaking any recursive loops when checking profile pairing relationships.
+create or replace function get_my_pair_id()
+returns text
+language sql
+security definer
+stable
+as $$
+  select pair_id from profiles where id = auth.uid();
 $$;
 
--- ─── profiles: SELECT ────────────────────────────────────────────────────
+-- ─── 4. PROFILES RLS POLICIES ───────────────────────────────────────────
 -- Users can read their own profile OR any profile with the same pair_id
-CREATE POLICY "profiles_select"
-  ON profiles FOR SELECT
-  USING (
+create policy "profiles_select"
+  on profiles for select
+  using (
     id = auth.uid()
-    OR (pair_id IS NOT NULL AND pair_id = get_my_pair_id())
+    or (pair_id is not null and pair_id = get_my_pair_id())
   );
 
--- ─── profiles: INSERT ────────────────────────────────────────────────────
 -- Users can only insert their own profile row
-CREATE POLICY "profiles_insert"
-  ON profiles FOR INSERT
-  WITH CHECK (id = auth.uid());
+create policy "profiles_insert"
+  on profiles for insert
+  with check (id = auth.uid());
 
--- ─── profiles: UPDATE ────────────────────────────────────────────────────
 -- Users can only update their own profile row
-CREATE POLICY "profiles_update"
-  ON profiles FOR UPDATE
-  USING (id = auth.uid())
-  WITH CHECK (id = auth.uid());
+create policy "profiles_update"
+  on profiles for update
+  using (id = auth.uid())
+  with check (id = auth.uid());
 
--- ─── salah_logs: SELECT ──────────────────────────────────────────────────
+-- ─── 5. SALAH LOGS RLS POLICIES ─────────────────────────────────────────
 -- Users can read logs belonging to anyone in their pair
-CREATE POLICY "logs_select"
-  ON salah_logs FOR SELECT
-  USING (
+create policy "logs_select"
+  on salah_logs for select
+  using (
     user_id = auth.uid()
-    OR user_id IN (
-      SELECT id FROM profiles
-      WHERE pair_id = get_my_pair_id()
-        AND pair_id IS NOT NULL
+    or user_id in (
+      select id from profiles
+      where pair_id = get_my_pair_id()
+        and pair_id is not null
     )
   );
 
--- ─── salah_logs: INSERT ──────────────────────────────────────────────────
-CREATE POLICY "logs_insert"
-  ON salah_logs FOR INSERT
-  WITH CHECK (user_id = auth.uid());
+-- Users can insert their own logs
+create policy "logs_insert"
+  on salah_logs for insert
+  with check (user_id = auth.uid());
 
--- ─── salah_logs: UPDATE ──────────────────────────────────────────────────
--- Users can verify their partner's logs (update status)
-CREATE POLICY "logs_update"
-  ON salah_logs FOR UPDATE
-  USING (
+-- Users can update (verify) their partner's logs (or their own)
+create policy "logs_update"
+  on salah_logs for update
+  using (
     user_id = auth.uid()
-    OR user_id IN (
-      SELECT id FROM profiles
-      WHERE pair_id = get_my_pair_id()
-        AND pair_id IS NOT NULL
+    or user_id in (
+      select id from profiles
+      where pair_id = get_my_pair_id()
+        and pair_id is not null
     )
   );
+
+-- Users can delete their own logs (unlog)
+create policy "logs_delete"
+  on salah_logs for delete
+  using (user_id = auth.uid());
+
+-- ─── 6. STORAGE BUCKET FOR AVATARS ──────────────────────────────────────
+-- Create the storage bucket for avatars if not exists
+insert into storage.buckets (id, name, public)
+values ('avatars', 'avatars', true)
+on conflict (id) do nothing;
+
+-- Set up Storage RLS Policies for avatars bucket
+drop policy if exists "Allow public read access to avatars" on storage.objects;
+drop policy if exists "Allow authenticated users to upload avatar" on storage.objects;
+drop policy if exists "Allow authenticated users to update avatar" on storage.objects;
+drop policy if exists "Allow authenticated users to delete avatar" on storage.objects;
+
+create policy "Allow public read access to avatars"
+  on storage.objects for select
+  using (bucket_id = 'avatars');
+
+create policy "Allow authenticated users to upload avatar"
+  on storage.objects for insert
+  with check (
+    bucket_id = 'avatars' 
+    and auth.role() = 'authenticated' 
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+create policy "Allow authenticated users to update avatar"
+  on storage.objects for update
+  using (
+    bucket_id = 'avatars' 
+    and auth.role() = 'authenticated' 
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+create policy "Allow authenticated users to delete avatar"
+  on storage.objects for delete
+  using (
+    bucket_id = 'avatars' 
+    and auth.role() = 'authenticated' 
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+-- ─── 7. SECURE RPC PROCEDURES ───────────────────────────────────────────
+
+-- Secure UNPAIR RPC function (runs as SECURITY DEFINER to bypass RLS restrictions)
+create or replace function unpair_users()
+returns void
+language plpgsql
+security definer
+as $$
+declare
+  my_pair_id text;
+begin
+  -- Get the current user's pair_id
+  select pair_id into my_pair_id from profiles where id = auth.uid();
+  
+  -- If paired, set pair_id to null for both users
+  if my_pair_id is not null then
+    update profiles set pair_id = null where pair_id = my_pair_id;
+  end if;
+end;
+$$;
+
+-- Secure JOIN PAIR RPC function (runs as SECURITY DEFINER to enforce 15-minute expiration)
+create or replace function join_pair(pair_code text)
+returns void
+language plpgsql
+security definer
+as $$
+declare
+  partner_id uuid;
+  new_pair_id uuid;
+begin
+  -- Find the partner who generated this code and verify it is not expired
+  select id into partner_id 
+  from profiles 
+  where pair_id = pair_code 
+    and pair_code_expires_at > now();
+    
+  if partner_id is null then
+    raise exception 'Invalid or expired pair code';
+  end if;
+  
+  -- Generate a fresh shared UUID for the pairing session
+  new_pair_id := gen_random_uuid();
+  
+  -- Update both profile rows
+  update profiles 
+  set pair_id = new_pair_id::text, pair_code_expires_at = null 
+  where id = auth.uid() or id = partner_id;
+end;
+$$;
 ```
 
 ---
 
-## Steps
+## Steps to Execute
 
-1. Open [Supabase Dashboard](https://supabase.com/dashboard)
-2. Go to your project → **SQL Editor**
-3. Paste the entire SQL block above and click **Run**
-4. Make sure **RLS is enabled** on both `profiles` and `salah_logs` tables  
-   (Table Editor → click the table → toggle RLS on)
-5. Restart the app — the error will be gone ✅
-
----
-
-## Verify
-
-After applying, run this in the SQL Editor to confirm no recursion:
-```sql
-SELECT * FROM profiles LIMIT 1;
-```
-If it returns without error, you're good.
+1. Open your [Supabase Dashboard](https://supabase.com/dashboard).
+2. Go to your project and open the **SQL Editor**.
+3. Create a **New Query**, paste the entire block above, and click **Run** (or `Cmd + Enter`).
+4. Ensure **RLS is enabled** on both `profiles` and `salah_logs` tables.
+5. In your application, restart the development server or refresh the state — everything will connect flawlessly! ✅

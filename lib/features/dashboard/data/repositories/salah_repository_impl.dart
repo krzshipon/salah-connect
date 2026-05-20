@@ -7,8 +7,8 @@ class SalahRepositoryImpl implements SalahRepository {
   SalahRepositoryImpl(this.dataSource);
 
   @override
-  Stream<List<SalahLog>> watchTodaysLogs(String pairId) =>
-      dataSource.watchTodaysLogs(pairId);
+  Stream<List<SalahLog>> watchLogsForDate(String pairId, DateTime date) =>
+      dataSource.watchLogsForDate(pairId, date);
 
   @override
   Future<void> logWaqt(String userId, WaqtName waqt, DateTime date) =>

@@ -164,6 +164,11 @@ class AuthRemoteDataSource {
     await _client.from('profiles').upsert(model.toJson());
   }
 
+  Future<void> unpair() async {
+    debugPrint('[AUTH] unpair() called');
+    await _client.rpc('unpair_users');
+  }
+
   Future<void> signOut() async {
     await _client.auth.signOut();
   }

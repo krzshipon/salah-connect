@@ -8,6 +8,7 @@ class UserProfileModel extends UserProfile {
     required super.displayName,
     super.pairId,
     super.localImagePath,
+    super.avatarUrl,
   });
 
   factory UserProfileModel.fromJson(Map<String, dynamic> json) {
@@ -16,6 +17,7 @@ class UserProfileModel extends UserProfile {
       email: json['email'] as String? ?? '',
       displayName: json['display_name'] as String? ?? '',
       pairId: json['pair_id'] as String?,
+      avatarUrl: json['avatar_url'] as String?,
     );
   }
 
@@ -25,6 +27,7 @@ class UserProfileModel extends UserProfile {
       'email': email,
       'display_name': displayName,
       'pair_id': pairId,
+      'avatar_url': avatarUrl,
     };
   }
 
@@ -35,6 +38,7 @@ class UserProfileModel extends UserProfile {
       displayName: profile.displayName,
       pairId: profile.pairId,
       localImagePath: profile.localImagePath,
+      avatarUrl: profile.avatarUrl,
     );
   }
 }

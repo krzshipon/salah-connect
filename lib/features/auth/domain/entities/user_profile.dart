@@ -5,6 +5,7 @@ class UserProfile {
   final String displayName;
   final String? pairId;
   final String? localImagePath;
+  final String? avatarUrl;
 
   const UserProfile({
     required this.id,
@@ -12,6 +13,7 @@ class UserProfile {
     required this.displayName,
     this.pairId,
     this.localImagePath,
+    this.avatarUrl,
   });
 
   /// True only when both users have linked via a shared UUID.
@@ -29,6 +31,7 @@ class UserProfile {
     String? displayName,
     String? pairId,
     String? localImagePath,
+    String? avatarUrl,
   }) {
     return UserProfile(
       id: id ?? this.id,
@@ -36,6 +39,7 @@ class UserProfile {
       displayName: displayName ?? this.displayName,
       pairId: pairId ?? this.pairId,
       localImagePath: localImagePath ?? this.localImagePath,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
     );
   }
 }

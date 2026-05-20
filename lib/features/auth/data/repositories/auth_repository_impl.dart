@@ -48,5 +48,8 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<void> unpair() => remoteDataSource.unpair();
+
+  @override
   Future<void> signOut() => remoteDataSource.signOut();
 }
